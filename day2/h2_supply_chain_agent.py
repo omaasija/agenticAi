@@ -9,12 +9,16 @@ Usage:
 
 import asyncio
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from typing import Literal
 
 from langgraph.graph import StateGraph, END
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+
+def _state(s):
+    return s if isinstance(s, dict) else asdict(s)
 
 
 # ── State ─────────────────────────────────────────────────────────────
@@ -49,10 +53,11 @@ class MCPAgent:
         await self.session.__aexit__(*args)
         await self.ctx.__aexit__(*args)
 
-    async def check(self, state: dict) -> dict:
-        print(f"[MCP] get_inventory_level(warehouse={state['warehouse']!r}, item={state['item']!r})")
+    async def check(self, state) -> dict:
+        s = _state(state)
+        print(f"[MCP] get_inventory_level(warehouse={s['warehouse']!r}, item={s['item']!r})")
         result = await self.session.call_tool("get_inventory_level", {
-            "warehouse": state["warehouse"], "item": state["item"],
+            "warehouse": s["warehouse"], "item": s["item"],
         })
         text = result.content[0].text
         data = eval(text)
@@ -62,28 +67,31 @@ class MCPAgent:
             return {"result": text, "restock_qty": restock, "status": "needs_restock"}
         return {"result": text, "status": "stocked"}
 
-    async def restock(self, state: dict) -> dict:
-        print(f"[MCP] request_restock(qty={state['restock_qty']}, item={state['item']!r}, wh={state['warehouse']!r})")
+    async def restock(self, state) -> dict:
+        s = _state(state)
+        print(f"[MCP] request_restock(qty={s['restock_qty']}, item={s['item']!r}, wh={s['warehouse']!r})")
         result = await self.session.call_tool("request_restock", {
-            "warehouse": state["warehouse"],
-            "item": state["item"],
-            "quantity": state["restock_qty"],
+            "warehouse": s["warehouse"],
+            "item": s["item"],
+            "quantity": s["restock_qty"],
         })
         print(f"  → {result.content[0].text}")
         return {"result": result.content[0].text, "status": "restock_requested"}
 
-    async def search(self, state: dict) -> dict:
-        print(f"[MCP] search_inventory(item={state['item']!r})")
-        result = await self.session.call_tool("search_inventory", {"item": state["item"]})
+    async def search(self, state) -> dict:
+        s = _state(state)
+        print(f"[MCP] search_inventory(item={s['item']!r})")
+        result = await self.session.call_tool("search_inventory", {"item": s["item"]})
         return {"result": result.content[0].text, "status": "checked"}
 
 
 # ── Router ────────────────────────────────────────────────────────────
 
-def route(state: dict) -> Literal["check", "restock", END]:
-    if state["status"] == "pending":
+def route(state) -> Literal["check", "restock", END]:
+    s = _state(state)
+    if s["status"] == "pending":
         return "check"
-    elif state["status"] == "needs_restock":
+    elif s["status"] == "needs_restock":
         return "restock"
     return END
 
@@ -106,7 +114,7 @@ async def main():
             item="Widget B",
         )
 
-        final = await graph.ainvoke(state)
+        final = _state(await graph.ainvoke(state))
 
         print("\n════════════════════════════════")
         print(f"Query:  {final['query']}")
