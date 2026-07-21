@@ -95,9 +95,9 @@ async def call_tool(name: str, args: dict) -> list[TextContent]:
 
 
 async def main():
-    async with stdio_server() as streams:
+    async with stdio_server() as (read_stream, write_stream):
         await server.run(
-            streams.read, streams.write,
+            read_stream, write_stream,
             server.create_initialization_options()
         )
 
